@@ -8,6 +8,7 @@
   import { search } from './lib/api.js';
 
   const admin = location.pathname.replace(/\/+$/, '') === '/admin';
+  const HOME_TITLE = 'patri · train running status';
 
   let page = $state('home');
   let no = $state('');
@@ -16,9 +17,11 @@
   let error = $state('');
   let searched = $state(false);
   let last = $state({ q: '' });
+  let seq = 0;
 
   function route() {
-    const m = location.hash.match(/^#\/t\/(\d{1,5})$/);
+    // the server only serves 3-5 digit numbers
+    const m = location.hash.match(/^#\/t\/(\d{3,5})$/);
     page = m ? 'train' : 'home';
     no = m ? m[1] : '';
     scrollTo({ top: 0 });
@@ -32,20 +35,29 @@
     return () => removeEventListener('hashchange', route);
   });
 
+  // The train page sets its own title; coming home puts the default back.
+  $effect(() => {
+    if (!admin && page === 'home') document.title = HOME_TITLE;
+  });
+
   async function runSearch({ q }) {
     // Leaving a train page is a navigation: the results live on the home view.
     if (location.hash !== '#/') location.hash = '#/';
+    const mine = ++seq;
     last = { q };
     busy = true;
     error = '';
     results = [];
     try {
-      results = (await search(q)).results;
+      const res = await search(q);
+      if (mine !== seq) return; // a newer search owns the screen
+      results = res.results;
       searched = true;
     } catch (e) {
+      if (mine !== seq) return;
       error = e.message;
     } finally {
-      busy = false;
+      if (mine === seq) busy = false;
     }
   }
 </script>
@@ -58,54 +70,55 @@
       <img src="/logo-trans.svg" alt="" width="26" height="26" />
       <span>patri</span>
     </a>
-    <Search onsubmit={runSearch} busy={busy} />
+    <Search onsubmit={runSearch} {busy} />
   </header>
 
-{#if page === 'train'}
-  <main class="wrap"><Train {no} /></main>
-{:else}
   <main class="wrap">
-    <Followed />
-    {#if busy}
-      <p class="state">Searching NTES…</p>
-    {:else if error}
-      <div class="card error">
-        <p>{error}</p>
-        <button class="ghost" onclick={() => runSearch(last)}>Try again</button>
-      </div>
-    {:else if results.length}
-      <p class="count">{results.length} trains for “{last.q}”</p>
-      <ul class="hits">
-        {#each results as r (r.no)}
-          <li>
-            <a class="hit" href="#/t/{r.no}">
-              <span class="hit-no">{r.no}</span>
-              <span class="hit-main">
-                <span class="hit-name"><Marquee text={r.name} /></span>
-                <span class="hit-route">{r.source_name} → {r.dest_name}</span>
-              </span>
-              {#if r.type}<span class="badge">{r.type}</span>{/if}
-            </a>
-          </li>
-        {/each}
-      </ul>
-    {:else if searched}
-      <p class="state">No trains matched. Try a shorter name or a 5-digit number.</p>
+    {#if page === 'train'}
+      <!-- keyed: a different train number is a fresh page, never the old one -->
+      {#key no}<Train {no} />{/key}
     {:else}
-      <section class="intro">
-        <h1>Where's my train?</h1>
-        <p>
-          Live running status, the full route, and the expected time at every stop —
-          straight from NTES.
-        </p>
-        <ul>
-          <li><b>Name</b> — <code>rajdhani</code>, <code>shatabdi</code></li>
-          <li><b>Number</b> — <code>12951</code></li>
+      <Followed />
+      {#if busy}
+        <p class="state" role="status">Searching NTES…</p>
+      {:else if error}
+        <div class="card error" role="alert">
+          <p>{error}</p>
+          <button class="ghost" onclick={() => runSearch(last)}>Try again</button>
+        </div>
+      {:else if results.length}
+        <p class="eyebrow count">{results.length} {results.length === 1 ? 'train' : 'trains'} for “{last.q}”</p>
+        <ul class="hits">
+          {#each results as r (r.no)}
+            <li>
+              <a class="hit" href="#/t/{r.no}">
+                <span class="hit-no">{r.no}</span>
+                <span class="hit-main">
+                  <span class="hit-name"><Marquee text={r.name} /></span>
+                  <span class="hit-route">{r.source_name} → {r.dest_name}</span>
+                </span>
+                {#if r.type}<span class="badge">{r.type}</span>{/if}
+              </a>
+            </li>
+          {/each}
         </ul>
-      </section>
+      {:else if searched}
+        <p class="state">No trains matched. Try a shorter name or a 5-digit number.</p>
+      {:else}
+        <section class="intro">
+          <h1>Where’s my train?</h1>
+          <p>
+            Live running status, the full route, and the expected time at every stop — straight
+            from NTES.
+          </p>
+          <ul>
+            <li><b>Name</b> <code>rajdhani</code> <code>shatabdi</code></li>
+            <li><b>Number</b> <code>12951</code></li>
+          </ul>
+        </section>
+      {/if}
     {/if}
   </main>
-{/if}
 {/if}
 
 <style>
@@ -114,10 +127,11 @@
     top: 0;
     z-index: 10;
     display: flex;
-    gap: 12px;
+    gap: 14px;
     align-items: center;
     /* keep the header on the same column as the page content */
     padding: 10px max(16px, calc((100% - 728px) / 2));
+    padding-top: max(10px, env(safe-area-inset-top));
     background: rgba(0, 0, 0, 0.86);
     backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--line);
@@ -129,25 +143,27 @@
   .brand {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     font-weight: 700;
     font-size: 1.15rem;
     letter-spacing: -0.02em;
-    padding: 0 2px;
     color: var(--text);
+    flex: none;
   }
   .brand img {
     display: block;
     width: 26px;
     height: 26px;
   }
-  .state,
-  .count {
-    color: var(--muted);
-    font-size: 0.95rem;
+  .brand:hover {
+    color: var(--soft);
   }
   .count {
     margin: 4px 0 10px;
+  }
+  .error p {
+    margin: 0 0 12px;
+    color: var(--soft);
   }
   .hits {
     list-style: none;
@@ -200,36 +216,13 @@
   .badge {
     font-size: 0.66rem;
     letter-spacing: 0.06em;
-    color: var(--dim);
+    color: var(--muted);
     border: 1px solid var(--line-strong);
     border-radius: 6px;
     padding: 2px 6px;
   }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 16px;
-  }
-  .error p {
-    margin: 0 0 12px;
-    color: var(--soft);
-  }
-  .ghost {
-    border: 1px solid var(--line-strong);
-    background: transparent;
-    color: var(--text);
-    border-radius: 10px;
-    padding: 10px 16px;
-    font: inherit;
-    min-height: 44px;
-    cursor: pointer;
-  }
-  .ghost:hover {
-    background: var(--raised);
-  }
   .intro {
-    padding: 32px 4px;
+    padding: 36px 0;
     max-width: 34rem;
   }
   .intro h1 {
@@ -246,17 +239,23 @@
     padding: 0;
     list-style: none;
     display: grid;
-    gap: 6px;
+    gap: 8px;
     color: var(--muted);
     font-size: 0.95rem;
   }
+  .intro b {
+    display: inline-block;
+    min-width: 4.2rem;
+    color: var(--soft);
+    font-weight: 500;
+  }
+  /* phones: logo mark only, search on the same row */
   @media (max-width: 560px) {
     .bar {
-      flex-wrap: wrap;
+      gap: 10px;
     }
-    .bar :global(form) {
-      flex: 1 1 100%;
-      order: 2;
+    .brand span {
+      display: none;
     }
   }
 </style>

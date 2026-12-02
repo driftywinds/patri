@@ -6,7 +6,9 @@
     { id: 'plex', label: 'IBM Plex Sans', stack: "'IBM Plex Sans', system-ui, sans-serif" },
   ];
 
-  let font = $state('inter');
+  // start from what the server baked into <html>, so the live-preview effect
+  // never flashes the wrong face before /api/settings answers
+  let font = $state(document.documentElement.dataset.font || 'inter');
   let authed = $state(false);
   let key = $state('');
   let note = $state('');
@@ -232,6 +234,7 @@
     border-radius: 12px;
     cursor: pointer;
     min-height: 72px;
+    position: relative;
   }
   .choice:hover {
     border-color: var(--line-strong);
@@ -331,6 +334,8 @@
     color: var(--soft);
   }
   .msg.err {
-    color: #ff9d9d;
+    color: var(--text);
+    border-left: 2px solid #fff;
+    padding-left: 8px;
   }
 </style>

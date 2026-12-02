@@ -1,14 +1,12 @@
 <script>
   import { onMount } from 'svelte';
-  import { following, toggleFollow } from './follow.js';
+  import { following, unfollow } from './follow.js';
   import { train as fetchTrain } from './api.js';
 
   let items = $state([]);
-  let shown = $state(false);
 
   onMount(async () => {
     items = following().map((t) => ({ ...t, status: null }));
-    shown = items.length > 0;
     await Promise.all(
       items.map(async (item) => {
         try {
@@ -28,31 +26,31 @@
     if (status.state === 'finished') return 'reached';
     if (status.state === 'yet_to_start') return 'yet to start';
     if (status.state === 'not_running') return 'not running';
-    const d = status.delay ?? 0;
+    const d = status.delay;
+    if (d == null) return 'running';
     return d === 0 ? 'on time' : d > 0 ? `+${d}m` : `${d}m`;
   }
 
-  function remove(event, no) {
-    event.preventDefault();
-    event.stopPropagation();
-    toggleFollow({ no });
+  function remove(no) {
+    unfollow(no);
     items = items.filter((t) => t.no !== no);
-    shown = items.length > 0;
   }
 </script>
 
-{#if shown}
-  <section class="followed">
-    <h2>Following</h2>
+{#if items.length}
+  <section class="followed" aria-label="Followed trains">
+    <h2 class="eyebrow">Following</h2>
     <ul>
       {#each items as item (item.no)}
         <li>
           <a href="#/t/{item.no}">
             <span class="no">{item.no}</span>
             <span class="name">{item.name}</span>
-            <span class="chip" class:late={item.status?.delay > 0}>{chip(item.status)}</span>
+            <span class="chip" class:late={item.status?.state === 'running' && item.status.delay > 0}>
+              {chip(item.status)}
+            </span>
           </a>
-          <button aria-label="Stop following {item.no}" onclick={(e) => remove(e, item.no)}>×</button>
+          <button aria-label="Stop following {item.no}" onclick={() => remove(item.no)}>×</button>
         </li>
       {/each}
     </ul>
@@ -63,25 +61,20 @@
   .followed {
     margin: 6px 0 26px;
   }
-  h2 {
-    font-size: 0.66rem;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--dim);
-    font-weight: 600;
-    margin: 0 0 10px;
-  }
   ul {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
+    /* without minmax(0, …) a long name pushes the chip off-screen */
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
   li {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
+    min-width: 0;
   }
   a {
     flex: 1;
@@ -97,6 +90,7 @@
   }
   a:hover {
     border-color: var(--line-strong);
+    background: var(--raised);
   }
   .no {
     font-variant-numeric: tabular-nums;
@@ -110,6 +104,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 0.9rem;
+    color: var(--soft);
   }
   .chip {
     font-size: 0.72rem;
@@ -127,13 +122,14 @@
     color: #000;
   }
   button {
-    border: 1px solid var(--line);
+    flex: none;
+    border: 1px solid transparent;
     background: transparent;
     color: var(--dim);
     border-radius: 10px;
-    width: 32px;
-    height: 32px;
-    font-size: 1rem;
+    width: 40px;
+    height: 40px;
+    font-size: 1.1rem;
     line-height: 1;
     cursor: pointer;
   }

@@ -7,6 +7,7 @@
 
   let data = $state(null);
   let loading = $state(true);
+  let refreshing = $state(false);
   let error = $state('');
   let seq = 0;
   let nowMs = $state(Date.now());
@@ -36,17 +37,21 @@
 
   async function load(n, force = false) {
     const mine = ++seq;
-    if (!force) loading = true;
-    error = '';
+    if (force) refreshing = true;
+    else loading = true;
     try {
       const res = await fetchTrain(n, force);
       if (mine !== seq) return;
       data = res;
+      error = '';
     } catch (e) {
       if (mine !== seq) return;
       error = e.message;
     } finally {
-      if (mine === seq) loading = false;
+      if (mine === seq) {
+        loading = false;
+        refreshing = false;
+      }
     }
   }
 
@@ -105,6 +110,10 @@
     if (!data) return [];
     const stops = data.stops;
     const run = data.train.run_date;
+    // A train that has not started (or does not run today) has no position.
+    if (st.state !== 'running' && st.state !== 'finished') {
+      return stops.map((s) => ({ ...s, served: false, done: false, marker: false }));
+    }
     const served = stops.map((s) => {
       if (s.arrived || s.departed) return true;
       const when = ist(run, s.dep.exp || s.arr.exp || s.dep.sch || s.arr.sch);
@@ -122,6 +131,18 @@
       marker: i === marker,
     }));
   });
+
+  let routeLine = $derived(
+    data
+      ? [
+          `#${data.train.no}`,
+          `${data.train.source} → ${data.train.dest}`,
+          data.train.distance && `${data.train.distance} km`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : ''
+  );
 
   let runLabel = $derived.by(() => {
     if (!data) return '';
@@ -145,7 +166,7 @@
     return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim() : `${m} min`;
   }
   function ago(ts) {
-    const mins = Math.round((nowMs / 1000 - ts) / 60);
+    const mins = Math.max(0, Math.round((nowMs / 1000 - ts) / 60));
     return mins < 1 ? 'just now' : `${mins} min ago`;
   }
   function times(stop, which) {
@@ -154,6 +175,11 @@
     if (!a && !d) return '';
     if (a && d && a.t !== d.t) return `${a.t}–${d.t}`;
     return (d || a).t;
+  }
+  function sub(stop) {
+    return [stop.code, stop.pf && `PF ${stop.pf}`, stop.dist != null && `${stop.dist} km`, dayTag(stop)]
+      .filter(Boolean)
+      .join(' · ');
   }
   function dayTag(stop) {
     const v = stop.dep.sch || stop.arr.sch || stop.dep.exp || stop.arr.exp;
@@ -203,9 +229,9 @@
 </svelte:head>
 
 {#if !data && loading}
-  <p class="state">Fetching from NTES…</p>
+  <p class="state" role="status">Fetching from NTES…</p>
 {:else if !data && error}
-  <div class="card">
+  <div class="card" role="alert">
     <p class="err">{error}</p>
     <button class="ghost" onclick={() => load(no, true)}>Try again</button>
   </div>
@@ -233,11 +259,7 @@
   <div class="head">
     <div>
       <h1>{data.train.name}</h1>
-      <p class="route">
-        #{data.train.no} · {data.train.source} → {data.train.dest}{#if data.train.distance}
-          · {data.train.distance} km
-        {/if}
-      </p>
+      <p class="route">{routeLine}</p>
       <p class="runof">{runLabel}</p>
     </div>
   </div>
@@ -247,8 +269,8 @@
       {followed ? '★ Following' : '☆ Follow'}
     </button>
     <button class="ghost small" onclick={share}>{shared || 'Share'}</button>
-    <button class="ghost small" onclick={() => load(no, true)} disabled={loading}>
-      {loading ? '…' : 'Refresh'}
+    <button class="ghost small" onclick={() => load(no, true)} disabled={loading || refreshing}>
+      {refreshing ? 'Refreshing…' : 'Refresh'}
     </button>
   </div>
 
@@ -257,7 +279,7 @@
   {/if}
 
   <ol class="stops">
-    {#each rows as s, i (s.seq)}
+    {#each rows as s}
       <li
         class="stop {s.marker ? (data.status.state === 'running' ? 'cur' : 'end') : ''} {s.done
           ? 'passed'
@@ -276,11 +298,7 @@
           </div>
           <div class="meta">
             <span class="stn">{s.name}</span>
-            <span class="sub">
-              {s.code}{#if s.pf} · PF {s.pf}{/if}{#if s.dist != null} · {s.dist} km{/if}{#if dayTag(s)}
-                · {dayTag(s)}
-              {/if}
-            </span>
+            <span class="sub">{sub(s)}</span>
           </div>
           {#if chip(s)}
             <span class="delta {chipClass(s)}">{chip(s)}</span>
@@ -291,7 +309,7 @@
   </ol>
 
   <section class="legend">
-    <h2>Reading this page</h2>
+    <h2 class="eyebrow">Reading this page</h2>
     <dl class="terms">
       <dt>Sch</dt>
       <dd>timetable time</dd>
@@ -310,16 +328,6 @@
 {/if}
 
 <style>
-  .state {
-    color: var(--muted);
-    padding: 24px 0;
-  }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 16px;
-  }
   .err {
     margin: 0 0 12px;
     color: var(--soft);
@@ -333,17 +341,6 @@
     color: var(--soft);
     font-size: 0.85rem;
   }
-  .ghost {
-    border: 1px solid var(--line-strong);
-    background: transparent;
-    color: var(--text);
-    border-radius: 10px;
-    padding: 10px 16px;
-    font: inherit;
-    min-height: 44px;
-    cursor: pointer;
-    white-space: nowrap;
-  }
   .ghost.small {
     min-height: 34px;
     height: 34px;
@@ -351,13 +348,8 @@
     font-size: 0.8rem;
     color: var(--soft);
   }
-  .ghost:hover:not(:disabled) {
-    background: var(--raised);
+  .ghost.small:hover:not(:disabled) {
     color: var(--text);
-  }
-  .ghost:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
   .banner {
     border-radius: 14px;
@@ -607,14 +599,7 @@
     color: var(--muted);
     font-size: 0.8rem;
   }
-  .legend h2 {
-    font-size: 0.66rem;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--dim);
-    margin: 0 0 12px;
-    font-weight: 600;
-  }
+
   .terms {
     display: grid;
     grid-template-columns: 58px 1fr;
