@@ -25,7 +25,9 @@ jobs:
       - name: Audit dependencies
         run: |
           .venv/bin/pip install pip-audit
-          .venv/bin/pip-audit
+          # Audit what we ship, not the runner's pip: a bare `pip-audit` flags
+          # pip 24.0 from the ubuntu image, which never reaches the container.
+          .venv/bin/pip-audit -r requirements.txt
 
   web:
     runs-on: ubuntu-24.04
