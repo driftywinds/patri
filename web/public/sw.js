@@ -9,6 +9,13 @@ self.addEventListener('install', (event) => {
       const cache = await caches.open(SHELL);
       // Best effort: a failed precache must not block the worker.
       await Promise.all(['/', '/index.html'].map((url) => cache.add(url).catch(() => {})));
+      // The first page loaded its Vite entry files before this worker took control.
+      const shell = (await cache.match('/index.html')) || (await cache.match('/'));
+      if (shell) {
+        const html = await shell.text();
+        const assets = html.matchAll(/(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g);
+        await Promise.all(Array.from(assets, ([, path]) => cache.add(path).catch(() => {})));
+      }
       await self.skipWaiting();
     })()
   );
@@ -33,7 +40,7 @@ self.addEventListener('fetch', (event) => {
   // Live data: always ask the server first, so online users never see a cached
   // payload. The cache only answers when the network fails.
   if (url.pathname.startsWith('/api/train/')) {
-    event.respondWith(networkFirst(request, API));
+    event.respondWith(networkFirst(request, API, url.pathname));
     return;
   }
 
@@ -61,14 +68,14 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-async function networkFirst(request, cacheName) {
+async function networkFirst(request, cacheName, key = request) {
   const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request);
-    if (response.ok) cache.put(request, response.clone());
+    if (response.ok) await cache.put(key, response.clone()).catch(() => {});
     return response;
   } catch {
-    return (await cache.match(request)) || Response.error();
+    return (await cache.match(key)) || Response.error();
   }
 }
 
