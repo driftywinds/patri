@@ -4,6 +4,7 @@
   import { following, unfollow } from './follow.js';
   import { train as fetchTrain } from './api.js';
 
+  let removeFailed = $state(false);
   let items = $state([]);
 
   onMount(async () => {
@@ -22,14 +23,20 @@
   });
 
   function remove(no) {
-    unfollow(no);
-    items = items.filter((t) => t.no !== no);
+    try {
+      unfollow(no);
+      items = items.filter((t) => t.no !== no);
+      removeFailed = false;
+    } catch {
+      removeFailed = true;
+    }
   }
 </script>
 
 {#if items.length}
   <section class="followed" aria-label="Followed trains">
     <h2 class="eyebrow">Following</h2>
+    {#if removeFailed}<p role="alert">Could not remove this train on this device.</p>{/if}
     <ul>
       {#each items as item (item.no)}
         <li>

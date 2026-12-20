@@ -12,6 +12,7 @@
   let error = $state('');
   let seq = 0;
   let nowMs = $state(Date.now());
+  let followFailed = $state(false);
   let followed = $state(false);
   let shared = $state('');
   let offline = $state(false);
@@ -147,7 +148,12 @@
   }
   function toggle() {
     if (!data) return;
-    followed = toggleFollow({ no: data.train.no, name: data.train.name });
+    try {
+      followed = toggleFollow({ no: data.train.no, name: data.train.name });
+      followFailed = false;
+    } catch {
+      followFailed = true;
+    }
   }
   async function share() {
     const url = location.href;
@@ -215,6 +221,8 @@
       {refreshing ? 'Refreshing…' : 'Refresh'}
     </button>
   </div>
+
+  {#if followFailed}<p role="alert">Could not save your followed trains on this device.</p>{/if}
 
   {#if data.status.note && data.status.state === 'running'}
     <p class="note">{data.status.note}</p>
