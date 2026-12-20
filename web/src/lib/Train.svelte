@@ -1,5 +1,5 @@
 <script>
-  import { headline, tone, title, updates } from './status.js';
+  import { headline, tone, title, updates, routeRows } from './status.js';
   import { onMount } from 'svelte';
   import { train as fetchTrain } from './api.js';
   import { isFollowing, toggleFollow } from './follow.js';
@@ -86,33 +86,7 @@
     return bits.join(' · ');
   });
 
-  // NTES omits the arrived/departed flags for some stops, so position comes from
-  // time first (train times are always IST) and the flags only confirm it.
-  let rows = $derived.by(() => {
-    if (!data) return [];
-    const stops = data.stops;
-    const run = data.train.run_date;
-    // A train that has not started (or does not run today) has no position.
-    if (st.state !== 'running' && st.state !== 'finished') {
-      return stops.map((s) => ({ ...s, served: false, done: false, marker: false }));
-    }
-    const served = stops.map((s) => {
-      if (s.arrived || s.departed) return true;
-      const when = ist(run, s.dep.exp || s.arr.exp || s.dep.sch || s.arr.sch);
-      return when !== null && when <= nowMs;
-    });
-    const firstOpen = served.indexOf(false);
-    const prev = firstOpen > 0 ? stops[firstOpen - 1] : null;
-    // Sitting at a platform counts as the current stop, not the next one.
-    const atPlatform = prev && prev.arrived && !prev.departed && firstOpen !== -1;
-    const marker = firstOpen === -1 ? stops.length - 1 : atPlatform ? firstOpen - 1 : firstOpen;
-    return stops.map((s, i) => ({
-      ...s,
-      served: s.departed || (s.arrived && !s.dep.sch && !s.dep.exp),
-      done: i < marker,
-      marker: i === marker,
-    }));
-  });
+  let rows = $derived(routeRows(data, nowMs));
 
   let routeLine = $derived(
     data
@@ -133,12 +107,6 @@
     return data.status.state === 'not_running' ? `next run · ${text}` : `run of ${text}`;
   });
 
-  function ist(runDate, slot) {
-    if (!slot) return null;
-    const [y, m, d] = runDate.split('-').map(Number);
-    const [hh, mm] = slot.t.split(':').map(Number);
-    return Date.UTC(y, m - 1, d, hh, mm) + slot.d * 86400000 - 330 * 60000;
-  }
   function ago(ts) {
     const mins = Math.max(0, Math.round((nowMs / 1000 - ts) / 60));
     return mins < 1 ? 'just now' : `${mins} min ago`;
@@ -255,7 +223,8 @@
   <ol class="stops">
     {#each rows as s}
       <li
-        class="stop {s.marker ? (data.status.state === 'running' ? 'cur' : 'end') : ''} {s.done
+        aria-current={s.current}
+        class="stop {s.current ? (data.status.state === 'running' ? 'cur' : 'end') : ''} {s.done
           ? 'passed'
           : ''}"
       >
