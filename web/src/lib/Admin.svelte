@@ -64,10 +64,14 @@
     error = '';
   }
 
-  async function save() {
-    busy = true;
+  function clearFeedback() {
     error = '';
     note = '';
+  }
+
+  async function save() {
+    busy = true;
+    clearFeedback();
     try {
       const res = await fetch('/api/settings', {
         method: 'POST',
@@ -127,7 +131,7 @@
     <section class="panel">
       <div class="head">
         <h2>Typeface</h2>
-        <button class="link" onclick={logout}>Lock</button>
+        <button class="link" onclick={logout} disabled={busy}>Lock</button>
       </div>
       <p class="hint">
         Applies to every page. Stored in d9 as a <code>patri_cache</code> setting, so it
@@ -137,7 +141,7 @@
       <div class="choices">
         {#each FONTS as f (f.id)}
           <label class="choice {font === f.id ? 'on' : ''}" style="--preview: {f.stack}">
-            <input type="radio" name="font" value={f.id} bind:group={font} />
+            <input type="radio" name="font" value={f.id} bind:group={font} disabled={busy} onchange={clearFeedback} />
             <span class="mark" aria-hidden="true"></span>
             <span class="body">
               <span class="name">{f.label}</span>
