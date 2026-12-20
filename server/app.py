@@ -173,7 +173,11 @@ def _exceptions(number):
     hit = cache.get("exc", number)
     if cache.fresh(hit, EXC_TTL):
         return hit["payload"].get("rows") or []
-    rows = rail.exceptions(number)
+    try:
+        rows = rail.exceptions(number)
+    except rail.NTESError as e:
+        log.warning("could not refresh alerts for %s: %s", number, e)
+        return (hit or {}).get("payload", {}).get("rows") or []
     cache.put(
         "exc",
         number,

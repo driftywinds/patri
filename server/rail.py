@@ -355,11 +355,7 @@ def page(train_no):
 
 def exceptions(train_no):
     """Cancellations / diversions / reschedules, or []."""
-    try:
-        data = _call(_client.exceptions, str(train_no)) or {}
-    except NTESError as e:
-        log.info("ntes exceptions %s: %s", train_no, e)
-        return []
+    data = _call(_client.exceptions, str(train_no)) or {}
     out = []
     for row in data.get("Exceptions") or []:
         kind = str(row.get("ExceptionType") or row.get("ExceptionTypeDesc") or "").strip()
