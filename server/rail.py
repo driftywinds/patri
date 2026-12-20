@@ -327,7 +327,7 @@ def page(train_no):
     running = sorted([d for d, status in instances if status == 1], reverse=True)
     for day in running[:2]:
         raw = fetch(day)
-        if raw is not None:
+        if _state(raw) == "running":
             return _normalise(no, raw, day)
 
     raw = fetch(today)

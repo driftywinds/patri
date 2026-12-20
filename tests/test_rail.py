@@ -116,6 +116,16 @@ class PageFallbackTest(unittest.TestCase):
             out = rail.page("12345")
         self.assertEqual(out["train"]["run_date"], day.isoformat())
 
+    def test_stale_running_listing_does_not_override_live_detail(self):
+        old = self.today - timedelta(days=3)
+        with (
+            mock.patch.object(rail, "_instances", return_value=[(old, 1)]),
+            mock.patch.object(rail, "_fetch", lambda no, d: self.payload(2 if d == old else 1)),
+        ):
+            out = rail.page("12345")
+        self.assertEqual(out["train"]["run_date"], self.today.isoformat())
+        self.assertEqual(out["status"]["state"], "running")
+
     def test_finished_instance_from_days_ago_falls_back_to_schedule(self):
         day = self.today - timedelta(days=3)
         with (
