@@ -1,4 +1,5 @@
 <script>
+  import { shareLink } from './share.js';
   import { headline, tone, title, updates, routeRows } from './status.js';
   import { onMount } from 'svelte';
   import { train as fetchTrain } from './api.js';
@@ -155,20 +156,15 @@
       followFailed = true;
     }
   }
+  $effect(() => {
+    if (shared !== 'copied') return;
+    const timer = setTimeout(() => (shared = ''), 2000);
+    return () => clearTimeout(timer);
+  });
+
   async function share() {
-    const url = location.href;
-    const label = data ? `${data.train.no} ${data.train.name}` : 'patri';
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: label, url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      shared = 'Link copied';
-      setTimeout(() => (shared = ''), 2000);
-    } catch {
-      shared = '';
-    }
+    shared = '';
+    shared = await shareLink(location.href, `${data.train.no} ${data.train.name}`);
   }
 </script>
 
@@ -216,12 +212,18 @@
     <button class="ghost small" onclick={toggle} aria-pressed={followed}>
       {followed ? '★ Following' : '☆ Follow'}
     </button>
-    <button class="ghost small" onclick={share}>{shared || 'Share'}</button>
+    <button class="ghost small" onclick={share}>Share</button>
     <button class="ghost small" onclick={() => load(no, true)} disabled={loading || refreshing}>
       {refreshing ? 'Refreshing…' : 'Refresh'}
     </button>
   </div>
 
+  {#if shared === 'manual'}
+    <p role="alert">Could not share automatically. Copy this link instead.</p>
+    <input aria-label="Train link" readonly value={location.href} onfocus={(e) => e.target.select()} />
+  {:else if shared === 'copied'}
+    <p role="status">Link copied</p>
+  {/if}
   {#if followFailed}<p role="alert">Could not save your followed trains on this device.</p>{/if}
 
   {#if data.status.note && data.status.state === 'running'}
