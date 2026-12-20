@@ -1,6 +1,6 @@
 <script>
   import { shareLink } from './share.js';
-  import { headline, tone, title, updates, routeRows } from './status.js';
+  import { headline, tone, title, updates, routeRows, runLabel } from './status.js';
   import { onMount } from 'svelte';
   import { train as fetchTrain } from './api.js';
   import { isFollowing, toggleFollow } from './follow.js';
@@ -66,19 +66,12 @@
     if (data) followed = isFollowing(data.train.no);
   });
 
-  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
   let st = $derived(data?.status ?? null);
 
   let subline = $derived.by(() => {
     if (!st || !data) return '';
     const bits = [];
-    if (st.state === 'not_running') {
-      if (st.next_run) {
-        const [y, m, d] = st.next_run.split('-');
-        bits.push(`next run ${Number(d)} ${MON[Number(m) - 1]} ${y}`);
-      }
-    } else if (st.state === 'yet_to_start') {
+    if (st.state === 'yet_to_start') {
       const t = data.stops[0]?.dep?.sch;
       if (t) bits.push(`departs ${t.t}`);
     } else if (st.last_station) {
@@ -101,13 +94,6 @@
           .join(' · ')
       : ''
   );
-
-  let runLabel = $derived.by(() => {
-    if (!data) return '';
-    const [y, m, d] = data.train.run_date.split('-');
-    const text = `${Number(d)} ${MON[Number(m) - 1]} ${y}`;
-    return data.status.state === 'not_running' ? `next run · ${text}` : `run of ${text}`;
-  });
 
   function ago(ts) {
     const mins = Math.max(0, Math.round((nowMs / 1000 - ts) / 60));
@@ -204,7 +190,7 @@
     <div>
       <h1>{data.train.name}</h1>
       <p class="route">{routeLine}</p>
-      <p class="runof">{runLabel}</p>
+      <p class="runof">{runLabel(data)}</p>
     </div>
   </div>
 

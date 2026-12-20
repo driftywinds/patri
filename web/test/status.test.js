@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { headline, tone, chip, updates, routeRows } from '../src/lib/status.js';
+import { headline, tone, chip, updates, routeRows, runLabel } from '../src/lib/status.js';
 
 test('banner and following agree on reported status', () => {
   for (const [status, banner, label, style] of [
@@ -41,4 +41,14 @@ test('only the current or next route step is exposed as current', () => {
   assert.deepEqual(steps(), [undefined, undefined, 'step']);
   data.status.state = 'yet_to_start';
   assert.deepEqual(steps(), [undefined, undefined, undefined]);
+});
+
+test('the schedule fallback date never impersonates a confirmed next run', () => {
+  const train = { run_date: '2026-12-20' };
+  const status = { state: 'not_running' };
+  assert.equal(runLabel({ train, status }), 'Next run unavailable');
+  status.next_run = '2026-12-22';
+  assert.equal(runLabel({ train, status }), 'next run · 22 Dec 2026');
+  status.state = 'running';
+  assert.equal(runLabel({ train, status }), 'run of 20 Dec 2026');
 });

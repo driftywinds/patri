@@ -83,3 +83,13 @@ export function routeRows(data, nowMs) {
     current: i === marker ? 'step' : undefined,
   }));
 }
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function runLabel({ train, status }) {
+  const next = status.state === 'not_running';
+  const date = next ? status.next_run : train.run_date;
+  if (!date) return 'Next run unavailable';
+  const [y, m, d] = date.split('-');
+  return (next ? 'next run · ' : 'run of ') + Number(d) + ' ' + MON[Number(m) - 1] + ' ' + y;
+}
