@@ -161,9 +161,11 @@ def current_font(refresh=False):
 def set_font(value):
     if value not in FONTS:
         raise ValueError("font must be one of: " + ", ".join(FONTS))
-    hit = cache.get("setting", "font")
-    cache.put("setting", "font", {"value": value}, row_id=(hit or {}).get("id"))
-    _font.update(value=value, at=time.time())
+    with _key_lock("setting:font"):
+        hit = cache.get("setting", "font", required=True)
+        if not cache.put("setting", "font", {"value": value}, row_id=(hit or {}).get("id")):
+            raise RuntimeError("could not persist font")
+        _font.update(value=value, at=time.time())
 
 
 # --- upstream ---------------------------------------------------------------

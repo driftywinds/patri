@@ -1,8 +1,8 @@
 """Cache on top of the d9 `patri_cache` collection.
 
 The collection is created on first boot when the token is allowed to manage
-schema, so a fresh d9 instance needs no manual setup. Everything here is
-best-effort: a cache failure is logged and the request carries on.
+schema, so a fresh d9 instance needs no manual setup. Cache failures are best-effort, except when
+saving an administrator's persistent setting.
 """
 import json
 import logging
@@ -247,9 +247,11 @@ class Cache:
 
     # -- cache ----------------------------------------------------------
 
-    def get(self, kind, key):
+    def get(self, kind, key, *, required=False):
         """Return {'id': int, 'payload': dict} or None."""
         if not self.ready_or_retry():
+            if required:
+                raise RuntimeError("storage unavailable")
             return None
         query = urllib.parse.urlencode(
             {
@@ -262,6 +264,8 @@ class Cache:
         try:
             rows = self._call("GET", "?" + query).get("data") or []
         except Exception as e:
+            if required:
+                raise
             log.warning("cache read failed: %s", e)
             return None
         if not rows:
@@ -291,6 +295,7 @@ class Cache:
                 self._call("PATCH", f"/{row_id}", body)
             else:
                 self._call("POST", "", body)
+            return True
         except Exception as e:
             log.warning("cache write failed: %s", e)
 

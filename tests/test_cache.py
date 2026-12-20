@@ -6,6 +6,28 @@ from server import app, rail
 from server.store import Cache
 
 
+class FontTest(unittest.TestCase):
+    def test_only_successful_save_updates_preview(self):
+        cache = Cache("https://example.org", "test", 900)
+        cache.ready_or_retry = mock.Mock(return_value=False)
+        cache._call = mock.Mock()
+        with mock.patch.object(app, "cache", cache), mock.patch.dict(app._font, value="inter"):
+            with self.assertRaises(RuntimeError):
+                app.set_font("plex")
+            cache._call.assert_not_called()
+            cache.ready_or_retry.return_value = True
+            row = {"data": [{"id": 9, "payload": {"value": "inter"}}]}
+            cache._call.side_effect = [RuntimeError("read"), row, RuntimeError("write"), row, {}]
+            with self.assertRaises(RuntimeError):
+                app.set_font("plex")
+            with self.assertLogs("patri.cache", "WARNING"), self.assertRaises(RuntimeError):
+                app.set_font("plex")
+            self.assertEqual(app._font["value"], "inter")
+            app.set_font("plex")
+            self.assertEqual(cache._call.call_args.args[:2], ("PATCH", "/9"))
+            self.assertEqual(app._font["value"], "plex")
+
+
 class CacheTest(unittest.TestCase):
     def setUp(self):
         self.cache = Cache("https://example.org", "test", 900)
