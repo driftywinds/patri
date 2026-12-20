@@ -45,6 +45,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Audit production dependencies
         run: pnpm audit --prod
+      - name: Tests
+        run: node --test
       - name: Build
         run: pnpm build
 

@@ -1,8 +1,10 @@
 <script>
+  import { chip } from './status.js';
   import { onMount } from 'svelte';
   import { following, unfollow } from './follow.js';
   import { train as fetchTrain } from './api.js';
 
+  let removeFailed = $state(false);
   let items = $state([]);
 
   onMount(async () => {
@@ -20,33 +22,28 @@
     );
   });
 
-  function chip(status) {
-    if (!status) return '…';
-    if (status.state === 'error') return '—';
-    if (status.state === 'finished') return 'reached';
-    if (status.state === 'yet_to_start') return 'yet to start';
-    if (status.state === 'not_running') return 'not running';
-    const d = status.delay;
-    if (d == null) return 'running';
-    return d === 0 ? 'on time' : d > 0 ? `+${d}m` : `${d}m`;
-  }
-
   function remove(no) {
-    unfollow(no);
-    items = items.filter((t) => t.no !== no);
+    try {
+      unfollow(no);
+      items = items.filter((t) => t.no !== no);
+      removeFailed = false;
+    } catch {
+      removeFailed = true;
+    }
   }
 </script>
 
 {#if items.length}
   <section class="followed" aria-label="Followed trains">
     <h2 class="eyebrow">Following</h2>
+    {#if removeFailed}<p role="alert">Could not remove this train on this device.</p>{/if}
     <ul>
       {#each items as item (item.no)}
         <li>
           <a href="#/t/{item.no}">
             <span class="no">{item.no}</span>
             <span class="name">{item.name}</span>
-            <span class="chip" class:late={item.status?.state === 'running' && item.status.delay > 0}>
+            <span class="chip" title={item.status?.message || undefined} class:late={!item.status?.message && item.status?.state === 'running' && item.status.delay > 0}>
               {chip(item.status)}
             </span>
           </a>

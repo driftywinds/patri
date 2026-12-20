@@ -1,4 +1,6 @@
 <script>
+  import { shareLink } from './share.js';
+  import { headline, tone, title, updates, routeRows, runLabel } from './status.js';
   import { onMount } from 'svelte';
   import { train as fetchTrain } from './api.js';
   import { isFollowing, toggleFollow } from './follow.js';
@@ -11,6 +13,7 @@
   let error = $state('');
   let seq = 0;
   let nowMs = $state(Date.now());
+  let followFailed = $state(false);
   let followed = $state(false);
   let shared = $state('');
   let offline = $state(false);
@@ -63,38 +66,12 @@
     if (data) followed = isFollowing(data.train.no);
   });
 
-  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
   let st = $derived(data?.status ?? null);
-
-  let tone = $derived.by(() => {
-    if (!st) return 'muted';
-    if (st.message || st.state !== 'running') return 'muted';
-    const d = st.delay ?? 0;
-    return d > 4 ? 'late' : d > 0 ? 'warn' : 'ok';
-  });
-
-  let headline = $derived.by(() => {
-    if (!st) return '';
-    if (st.message) return st.message;
-    if (st.state === 'not_running') return st.runs ? `Runs ${st.runs}` : 'Not running today';
-    if (st.state === 'finished') return `Reached ${title(data.train.dest_name || data.train.dest)}`;
-    if (st.state === 'yet_to_start') return 'Yet to start';
-    const d = st.delay ?? 0;
-    if (d > 0) return `Running ${dur(d)} late`;
-    if (d < 0) return `${dur(-d)} early`;
-    return 'Running on time';
-  });
 
   let subline = $derived.by(() => {
     if (!st || !data) return '';
     const bits = [];
-    if (st.state === 'not_running') {
-      if (st.next_run) {
-        const [y, m, d] = st.next_run.split('-');
-        bits.push(`next run ${Number(d)} ${MON[Number(m) - 1]} ${y}`);
-      }
-    } else if (st.state === 'yet_to_start') {
+    if (st.state === 'yet_to_start') {
       const t = data.stops[0]?.dep?.sch;
       if (t) bits.push(`departs ${t.t}`);
     } else if (st.last_station) {
@@ -104,33 +81,7 @@
     return bits.join(' · ');
   });
 
-  // NTES omits the arrived/departed flags for some stops, so position comes from
-  // time first (train times are always IST) and the flags only confirm it.
-  let rows = $derived.by(() => {
-    if (!data) return [];
-    const stops = data.stops;
-    const run = data.train.run_date;
-    // A train that has not started (or does not run today) has no position.
-    if (st.state !== 'running' && st.state !== 'finished') {
-      return stops.map((s) => ({ ...s, served: false, done: false, marker: false }));
-    }
-    const served = stops.map((s) => {
-      if (s.arrived || s.departed) return true;
-      const when = ist(run, s.dep.exp || s.arr.exp || s.dep.sch || s.arr.sch);
-      return when !== null && when <= nowMs;
-    });
-    const firstOpen = served.indexOf(false);
-    const prev = firstOpen > 0 ? stops[firstOpen - 1] : null;
-    // Sitting at a platform counts as the current stop, not the next one.
-    const atPlatform = prev && prev.arrived && !prev.departed && firstOpen !== -1;
-    const marker = firstOpen === -1 ? stops.length - 1 : atPlatform ? firstOpen - 1 : firstOpen;
-    return stops.map((s, i) => ({
-      ...s,
-      served: served[i],
-      done: i < marker,
-      marker: i === marker,
-    }));
-  });
+  let rows = $derived(routeRows(data, nowMs));
 
   let routeLine = $derived(
     data
@@ -144,27 +95,6 @@
       : ''
   );
 
-  let runLabel = $derived.by(() => {
-    if (!data) return '';
-    const [y, m, d] = data.train.run_date.split('-');
-    const text = `${Number(d)} ${MON[Number(m) - 1]} ${y}`;
-    return data.status.state === 'not_running' ? `next run · ${text}` : `run of ${text}`;
-  });
-
-  function ist(runDate, slot) {
-    if (!slot) return null;
-    const [y, m, d] = runDate.split('-').map(Number);
-    const [hh, mm] = slot.t.split(':').map(Number);
-    return Date.UTC(y, m - 1, d, hh, mm) + slot.d * 86400000 - 330 * 60000;
-  }
-  function title(s) {
-    return String(s || '')
-      .toLowerCase()
-      .replace(/\b[a-z]/g, (c) => c.toUpperCase());
-  }
-  function dur(m) {
-    return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim() : `${m} min`;
-  }
   function ago(ts) {
     const mins = Math.max(0, Math.round((nowMs / 1000 - ts) / 60));
     return mins < 1 ? 'just now' : `${mins} min ago`;
@@ -205,22 +135,22 @@
   }
   function toggle() {
     if (!data) return;
-    followed = toggleFollow({ no: data.train.no, name: data.train.name });
-  }
-  async function share() {
-    const url = location.href;
-    const label = data ? `${data.train.no} ${data.train.name}` : 'patri';
     try {
-      if (navigator.share) {
-        await navigator.share({ title: label, url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      shared = 'Link copied';
-      setTimeout(() => (shared = ''), 2000);
+      followed = toggleFollow({ no: data.train.no, name: data.train.name });
+      followFailed = false;
     } catch {
-      shared = '';
+      followFailed = true;
     }
+  }
+  $effect(() => {
+    if (shared !== 'copied') return;
+    const timer = setTimeout(() => (shared = ''), 2000);
+    return () => clearTimeout(timer);
+  });
+
+  async function share() {
+    shared = '';
+    shared = await shareLink(location.href, `${data.train.no} ${data.train.name}`);
   }
 </script>
 
@@ -243,8 +173,8 @@
     <p class="flash">{error} — showing the last result.</p>
   {/if}
 
-  <section class="banner {tone}" role="status" aria-live="polite">
-    <strong>{headline}</strong>
+  <section class="banner {tone(st)}" role="status" aria-live="polite">
+    <strong>{headline(st, data.train)}</strong>
     <p>{subline}</p>
   </section>
 
@@ -260,7 +190,7 @@
     <div>
       <h1>{data.train.name}</h1>
       <p class="route">{routeLine}</p>
-      <p class="runof">{runLabel}</p>
+      <p class="runof">{runLabel(data)}</p>
     </div>
   </div>
 
@@ -268,11 +198,19 @@
     <button class="ghost small" onclick={toggle} aria-pressed={followed}>
       {followed ? '★ Following' : '☆ Follow'}
     </button>
-    <button class="ghost small" onclick={share}>{shared || 'Share'}</button>
+    <button class="ghost small" onclick={share}>Share</button>
     <button class="ghost small" onclick={() => load(no, true)} disabled={loading || refreshing}>
       {refreshing ? 'Refreshing…' : 'Refresh'}
     </button>
   </div>
+
+  {#if shared === 'manual'}
+    <p role="alert">Could not share automatically. Copy this link instead.</p>
+    <input aria-label="Train link" readonly value={location.href} onfocus={(e) => e.target.select()} />
+  {:else if shared === 'copied'}
+    <p role="status">Link copied</p>
+  {/if}
+  {#if followFailed}<p role="alert">Could not save your followed trains on this device.</p>{/if}
 
   {#if data.status.note && data.status.state === 'running'}
     <p class="note">{data.status.note}</p>
@@ -281,7 +219,8 @@
   <ol class="stops">
     {#each rows as s}
       <li
-        class="stop {s.marker ? (data.status.state === 'running' ? 'cur' : 'end') : ''} {s.done
+        aria-current={s.current}
+        class="stop {s.current ? (data.status.state === 'running' ? 'cur' : 'end') : ''} {s.done
           ? 'passed'
           : ''}"
       >
@@ -290,10 +229,9 @@
           <div class="times">
             <span class="sch">{times(s, 'sch')}</span>
             {#if differs(s)}
-              <span class="exp">
-                <span class="lbl">{s.served ? 'act' : 'exp'}</span>
-                {times(s, 'exp')}
-              </span>
+              {#each updates(s) as [label, time]}
+                <span class="exp"><span class="lbl">{label}</span> {time}</span>
+              {/each}
             {/if}
           </div>
           <div class="meta">
@@ -316,7 +254,7 @@
       <dt>Act</dt>
       <dd>what the train actually did, as reported by NTES</dd>
       <dt>Exp</dt>
-      <dd>forecast for a stop not reached yet — the running delay is already in it</dd>
+      <dd>forecast, including any reported delay</dd>
       <dt>+12m</dt>
       <dd>lateness at that stop · filled chip = late, outlined = on time, −4m = early</dd>
       <dt>day 2</dt>
