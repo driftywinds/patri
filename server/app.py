@@ -228,19 +228,25 @@ def api_train(number, force=False):
         _count("cache_hit")
         return hit["payload"]
 
-    miss = cache.get("miss", number)
-    if cache.fresh(miss, MISS_TTL):
-        _count("cache_hit")
-        if miss["payload"].get("unavailable"):
-            raise RuntimeError("upstream unavailable")
-        raise LookupError("no live data for this train")
-
     with _key_lock("train:" + number):
         # Another thread may have filled this while we waited.
         hit = cache.get("live", number)
         if _fresh(hit):
             _count("cache_hit")
             return hit["payload"]
+
+        miss = cache.get("miss", number)
+        if cache.fresh(miss, MISS_TTL):
+            _count("cache_hit")
+            if miss["payload"].get("unavailable"):
+                raise RuntimeError("upstream unavailable")
+            raise LookupError("no live data for this train")
+
+        def remember_miss(**flags):
+            cache.put(
+                "miss", number, {"fetched_at": time.time(), **flags},
+                train_no=number, row_id=(miss or {}).get("id"),
+            )
 
         _count("cache_miss")
         try:
@@ -250,14 +256,14 @@ def api_train(number, force=False):
                 data["status"]["exceptions"] = alerts
         except LookupError:
             _count("errors")
-            cache.put("miss", number, {"fetched_at": time.time()}, train_no=number)
+            remember_miss()
             raise
         except Exception:
             _count("errors")
             if hit:
                 log.warning("upstream failed for %s, serving the cached copy", number)
                 return hit["payload"]
-            cache.put("miss", number, {"fetched_at": time.time(), "unavailable": True}, train_no=number)
+            remember_miss(unavailable=True)
             raise
 
         cache.put(

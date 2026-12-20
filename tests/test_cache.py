@@ -13,6 +13,25 @@ class CacheTest(unittest.TestCase):
         self.cache.put = mock.Mock()
         self.enterContext(mock.patch.object(app, "cache", self.cache))
 
+    def test_misses_checked_under_lock_and_expired_row_reused(self):
+        number = "12345"
+        miss = {"id": 7, "payload": {"fetched_at": 1}}
+
+        def read(kind, key):
+            if kind == "miss":
+                self.assertTrue(app._key_lock("train:" + key).locked())
+                return miss
+
+        self.cache.get.side_effect = read
+        with mock.patch.object(rail, "page", side_effect=LookupError) as page:
+            with self.assertRaises(LookupError):
+                app.api_train(number)
+            self.assertEqual(self.cache.put.call_args.kwargs["row_id"], 7)
+            miss["payload"] = self.cache.put.call_args.args[2]
+            with self.assertRaises(LookupError):
+                app.api_train(number)
+            page.assert_called_once_with(number)
+
     def test_outage_is_not_a_missing_train(self):
         with mock.patch.object(rail, "_call", side_effect=rail.NTESError("offline")):
             with self.assertRaises(rail.NTESError):
