@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { headline, tone, chip } from '../src/lib/status.js';
+import { headline, tone, chip, updates } from '../src/lib/status.js';
 
 test('banner and following agree on reported status', () => {
   for (const [status, banner, label, style] of [
@@ -14,4 +14,17 @@ test('banner and following agree on reported status', () => {
     const st = { state: 'running', ...status };
     assert.deepEqual([headline(st), chip(st), tone(st)], [banner, label, style]);
   }
+});
+
+test('elapsed estimates stay forecasts until each event is confirmed', () => {
+  const stop = {
+    served: true,
+    arr: { exp: { t: '00:01' } },
+    dep: { exp: { t: '00:05' } },
+  };
+  assert.deepEqual(updates(stop), [['exp', '00:01–00:05']]);
+  stop.arrived = true;
+  assert.deepEqual(updates(stop), [['act', '00:01'], ['exp', '00:05']]);
+  stop.departed = true;
+  assert.deepEqual(updates(stop), [['act', '00:01–00:05']]);
 });

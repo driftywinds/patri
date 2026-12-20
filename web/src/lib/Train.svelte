@@ -1,5 +1,5 @@
 <script>
-  import { headline, tone, title } from './status.js';
+  import { headline, tone, title, updates } from './status.js';
   import { onMount } from 'svelte';
   import { train as fetchTrain } from './api.js';
   import { isFollowing, toggleFollow } from './follow.js';
@@ -108,7 +108,7 @@
     const marker = firstOpen === -1 ? stops.length - 1 : atPlatform ? firstOpen - 1 : firstOpen;
     return stops.map((s, i) => ({
       ...s,
-      served: served[i],
+      served: s.departed || (s.arrived && !s.dep.sch && !s.dep.exp),
       done: i < marker,
       marker: i === marker,
     }));
@@ -264,10 +264,9 @@
           <div class="times">
             <span class="sch">{times(s, 'sch')}</span>
             {#if differs(s)}
-              <span class="exp">
-                <span class="lbl">{s.served ? 'act' : 'exp'}</span>
-                {times(s, 'exp')}
-              </span>
+              {#each updates(s) as [label, time]}
+                <span class="exp"><span class="lbl">{label}</span> {time}</span>
+              {/each}
             {/if}
           </div>
           <div class="meta">
@@ -290,7 +289,7 @@
       <dt>Act</dt>
       <dd>what the train actually did, as reported by NTES</dd>
       <dt>Exp</dt>
-      <dd>forecast for a stop not reached yet — the running delay is already in it</dd>
+      <dd>forecast, including any reported delay</dd>
       <dt>+12m</dt>
       <dd>lateness at that stop · filled chip = late, outlined = on time, −4m = early</dd>
       <dt>day 2</dt>

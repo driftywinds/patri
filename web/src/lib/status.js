@@ -39,3 +39,12 @@ export function headline(st, train) {
   if (d < 0) return `${dur(-d)} early`;
   return 'Running on time';
 }
+
+export function updates(stop) {
+  const a = stop.arr.exp?.t;
+  const d = stop.dep.exp?.t;
+  const arrival = stop.arrived ? 'act' : 'exp';
+  const departure = stop.departed ? 'act' : 'exp';
+  if (a && d && arrival !== departure) return [[arrival, a], [departure, d]];
+  return [[d ? departure : arrival, a && d && a !== d ? a + '–' + d : d || a]];
+}
