@@ -9,6 +9,13 @@ self.addEventListener('install', (event) => {
       const cache = await caches.open(SHELL);
       // Best effort: a failed precache must not block the worker.
       await Promise.all(['/', '/index.html'].map((url) => cache.add(url).catch(() => {})));
+      // The first page loaded its Vite entry files before this worker took control.
+      const shell = (await cache.match('/index.html')) || (await cache.match('/'));
+      if (shell) {
+        const html = await shell.text();
+        const assets = html.matchAll(/(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/g);
+        await Promise.all(Array.from(assets, ([, path]) => cache.add(path).catch(() => {})));
+      }
       await self.skipWaiting();
     })()
   );

@@ -38,3 +38,19 @@ test('ordinary and forced updates share the latest offline result per train', as
     assert.equal((await load('/api/train/456')).type, 'error');
   }
 });
+
+test('installation caches Vite scripts and styles even if one asset fails', async () => {
+  const html = `<script type="module" crossorigin src="/assets/index-123.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-456.css">
+    <link rel="icon" href="/icon.png">`;
+  const added = [];
+  const events = worker(null, {
+    add: async (path) => {
+      added.push(path);
+      if (path.endsWith('.css')) throw new Error('unavailable');
+    },
+    match: async () => new Response(html),
+  });
+  await new Promise((resolve) => events.install({ waitUntil: resolve }));
+  assert.deepEqual(added, ['/', '/index.html', '/assets/index-123.js', '/assets/index-456.css']);
+});
