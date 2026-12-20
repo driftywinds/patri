@@ -1,4 +1,5 @@
 <script>
+  import { headline, tone, title } from './status.js';
   import { onMount } from 'svelte';
   import { train as fetchTrain } from './api.js';
   import { isFollowing, toggleFollow } from './follow.js';
@@ -66,25 +67,6 @@
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   let st = $derived(data?.status ?? null);
-
-  let tone = $derived.by(() => {
-    if (!st) return 'muted';
-    if (st.message || st.state !== 'running') return 'muted';
-    const d = st.delay ?? 0;
-    return d > 4 ? 'late' : d > 0 ? 'warn' : 'ok';
-  });
-
-  let headline = $derived.by(() => {
-    if (!st) return '';
-    if (st.message) return st.message;
-    if (st.state === 'not_running') return st.runs ? `Runs ${st.runs}` : 'Not running today';
-    if (st.state === 'finished') return `Reached ${title(data.train.dest_name || data.train.dest)}`;
-    if (st.state === 'yet_to_start') return 'Yet to start';
-    const d = st.delay ?? 0;
-    if (d > 0) return `Running ${dur(d)} late`;
-    if (d < 0) return `${dur(-d)} early`;
-    return 'Running on time';
-  });
 
   let subline = $derived.by(() => {
     if (!st || !data) return '';
@@ -156,14 +138,6 @@
     const [y, m, d] = runDate.split('-').map(Number);
     const [hh, mm] = slot.t.split(':').map(Number);
     return Date.UTC(y, m - 1, d, hh, mm) + slot.d * 86400000 - 330 * 60000;
-  }
-  function title(s) {
-    return String(s || '')
-      .toLowerCase()
-      .replace(/\b[a-z]/g, (c) => c.toUpperCase());
-  }
-  function dur(m) {
-    return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim() : `${m} min`;
   }
   function ago(ts) {
     const mins = Math.max(0, Math.round((nowMs / 1000 - ts) / 60));
@@ -243,8 +217,8 @@
     <p class="flash">{error} — showing the last result.</p>
   {/if}
 
-  <section class="banner {tone}" role="status" aria-live="polite">
-    <strong>{headline}</strong>
+  <section class="banner {tone(st)}" role="status" aria-live="polite">
+    <strong>{headline(st, data.train)}</strong>
     <p>{subline}</p>
   </section>
 
