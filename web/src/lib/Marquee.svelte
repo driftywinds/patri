@@ -8,13 +8,17 @@
   $effect(() => {
     if (!box) return;
 
+    let active = true;
     const measure = () => {
+      if (!active) return;
       const seg = box.querySelector('.seg');
       if (!seg) return;
       box.title = text;
       const range = document.createRange();
       range.selectNodeContents(seg);
+      seg.style.whiteSpace = 'nowrap';
       width = range.getBoundingClientRect().width;
+      seg.style.whiteSpace = '';
       over = width > box.clientWidth + 1;
     };
 
@@ -22,7 +26,10 @@
     // The web font lands after mount and changes every width.
     document.fonts?.ready.then(measure);
     addEventListener('resize', measure);
-    return () => removeEventListener('resize', measure);
+    return () => {
+      active = false;
+      removeEventListener('resize', measure);
+    };
   });
 
   let duration = $derived(Math.max(6, Math.round((width + 40) / 45)));
@@ -45,33 +52,28 @@
     overflow: hidden;
   }
   .run {
-    display: inline-flex;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
-  .seg {
-    padding-right: 2.5rem;
+  .seg + .seg {
+    display: none;
   }
-  .over .run {
-    animation: slide var(--dur, 10s) linear infinite;
-  }
-  .over:hover .run,
-  .over:focus-within .run {
-    animation-play-state: paused;
+  @media (prefers-reduced-motion: no-preference) {
+    :global(a:not(:focus)) .over .run {
+      display: inline-flex;
+      white-space: nowrap;
+      animation: slide var(--dur, 10s) linear infinite;
+    }
+    :global(a:not(:focus)) .over .seg {
+      display: block;
+      padding-right: 2.5rem;
+    }
+    :global(a:not(:focus)) .over:hover .run {
+      animation-play-state: paused;
+    }
   }
   @keyframes slide {
     to {
       transform: translateX(-50%);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .over .run {
-      animation: none;
-    }
-    .over .seg + .seg {
-      display: none;
-    }
-    .over .seg {
-      padding-right: 0;
     }
   }
 </style>
