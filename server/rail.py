@@ -218,10 +218,7 @@ def _normalise(no, raw, run_date):
 
 def _from_schedule(no, today):
     """No run in the last/next day: fall back to the timetable and say when it next runs."""
-    try:
-        data = _call(_client.schedule, str(no)) or {}
-    except NTESError as e:
-        raise LookupError(str(e)) from e
+    data = _call(_client.schedule, str(no)) or {}
 
     raw_stops = data.get("stations") or []
     if not raw_stops:
@@ -288,11 +285,7 @@ def _from_schedule(no, today):
 
 
 def _fetch(no, day):
-    try:
-        raw = _call(_client.live_status, str(no), day.strftime("%d-%b-%Y"))
-    except NTESError as e:
-        log.info("ntes %s %s: %s", no, day, e)
-        return None
+    raw = _call(_client.live_status, str(no), day.strftime("%d-%b-%Y"))
     # A date the train does not run comes back with no stops, not an error.
     if not raw or not raw.get("STNS"):
         return None
@@ -318,18 +311,29 @@ def page(train_no):
     no = str(train_no).strip()
     today = datetime.now(IST).date()
     instances = _instances(no)
+    failure = None
+
+    def fetch(day):
+        nonlocal failure
+        try:
+            return _fetch(no, day)
+        except NTESError as e:
+            # Another date can still yield live data, but a timetable cannot
+            # establish that the train isn't running on a failed date.
+            failure = e
+            return None
 
     # A journey can be 3+ days, so yesterday's run may still be the live one.
     running = sorted([d for d, status in instances if status == 1], reverse=True)
     for day in running[:2]:
-        raw = _fetch(no, day)
-        if raw is not None:
+        raw = fetch(day)
+        if _state(raw) == "running":
             return _normalise(no, raw, day)
 
-    raw = _fetch(no, today)
+    raw = fetch(today)
     if raw is not None:
         if _state(raw) == "yet_to_start":
-            prev = _fetch(no, today - timedelta(days=1))
+            prev = fetch(today - timedelta(days=1))
             if prev is not None and _state(prev) == "running":
                 return _normalise(no, prev, today - timedelta(days=1))
         return _normalise(no, raw, today)
@@ -340,26 +344,24 @@ def page(train_no):
     for day in sorted({d for d, _ in instances}, key=lambda d: abs((d - today).days))[:4]:
         if day == today or day < floor:
             continue
-        raw = _fetch(no, day)
+        raw = fetch(day)
         if raw is not None:
             return _normalise(no, raw, day)
 
     for offset in (-1, 1):
         day = today + timedelta(days=offset)
-        raw = _fetch(no, day)
+        raw = fetch(day)
         if raw is not None:
             return _normalise(no, raw, day)
 
+    if failure:
+        raise failure
     return _from_schedule(no, today)
 
 
 def exceptions(train_no):
     """Cancellations / diversions / reschedules, or []."""
-    try:
-        data = _call(_client.exceptions, str(train_no)) or {}
-    except NTESError as e:
-        log.info("ntes exceptions %s: %s", train_no, e)
-        return []
+    data = _call(_client.exceptions, str(train_no)) or {}
     out = []
     for row in data.get("Exceptions") or []:
         kind = str(row.get("ExceptionType") or row.get("ExceptionTypeDesc") or "").strip()
@@ -383,10 +385,7 @@ def search(query):
     q = clean_query(query)
     if len(q) < 2:
         raise ValueError("enter at least 2 characters")
-    try:
-        payload = _call(_client.search, q) or {}
-    except NTESError as e:
-        raise LookupError(str(e)) from e
+    payload = _call(_client.search, q) or {}
 
     results = []
     seen = set()
